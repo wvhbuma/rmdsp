@@ -1,11 +1,22 @@
 import { StrictMode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MsalProvider } from '@azure/msal-react'
 import { App } from '@/App'
 import { ConfigError } from '@/pages/ConfigError'
 import { getMsalInstance } from '@/config/msal'
 import { missingEntraVars } from '@/config/env'
 import '@/styles/globals.css'
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 5 * 60 * 1000, // 5 min
+      retry: 1,
+      refetchOnWindowFocus: false,
+    },
+  },
+})
 
 /*
  * Bootstrap de React-app.
@@ -32,9 +43,11 @@ async function bootstrap(root: Root): Promise<void> {
 
   root.render(
     <StrictMode>
-      <MsalProvider instance={instance}>
-        <App />
-      </MsalProvider>
+      <QueryClientProvider client={queryClient}>
+        <MsalProvider instance={instance}>
+          <App />
+        </MsalProvider>
+      </QueryClientProvider>
     </StrictMode>,
   )
 }
