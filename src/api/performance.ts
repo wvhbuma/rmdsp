@@ -129,11 +129,11 @@ export interface WeeklyPerformanceResponse {
 
 export function useWeeklyPerformance(filters?: {
   route?: string
-  cabin?: string
+  direction?: string
 }) {
   const params = new URLSearchParams()
   if (filters?.route) params.set('route', filters.route)
-  if (filters?.cabin) params.set('cabin', filters.cabin)
+  if (filters?.direction) params.set('direction', filters.direction)
   const queryString = params.toString()
   const path = queryString
     ? `/performance/bookings?${queryString}`

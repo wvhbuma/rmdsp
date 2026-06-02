@@ -79,31 +79,28 @@ function dowChartOptions(data: WeeklyPerformanceResponse['dayOfWeek']) {
 }
 
 function channelChartOptions(data: WeeklyPerformanceResponse['channels']) {
-  const sorted = [...data].sort((a, b) => b.cw.units - a.cw.units)
   return {
-    tooltip: { trigger: 'axis' },
-    grid: { left: 10, right: 80, top: 10, bottom: 4, containLabel: true },
-    xAxis: { type: 'value' },
-    yAxis: {
-      type: 'category',
-      data: sorted.map((c) => c.channel),
-      inverse: true,
+    tooltip: {
+      trigger: 'item',
+      formatter: '{b}: {c} ({d}%)',
     },
+    legend: { bottom: 0, textStyle: { fontSize: 11 } },
     series: [
       {
-        type: 'bar',
-        data: sorted.map((c) => c.cw.units),
-        itemStyle: { color: '#0077FF' },
-        barMaxWidth: 24,
+        type: 'pie',
+        radius: ['40%', '70%'],
+        center: ['50%', '45%'],
+        data: data.map((c, i) => ({
+          name: c.channel,
+          value: c.cw.units,
+          itemStyle: { color: ['#0077FF', '#5B9FFF', '#A6C8FF', '#C92EC9', '#6D6E71'][i] },
+        })),
         label: {
-          show: true,
-          position: 'right',
-          formatter(params: { dataIndex: number }) {
-            const c = sorted[params.dataIndex]
-            return `${c.cw.units} (${c.share}%)`
-          },
+          formatter: '{b}\n{d}%',
           fontSize: 11,
-          color: '#6D6E71',
+        },
+        emphasis: {
+          itemStyle: { shadowBlur: 10, shadowColor: 'rgba(0,0,0,0.2)' },
         },
       },
     ],
@@ -164,6 +161,37 @@ function paceChartOptions(data: WeeklyPerformanceResponse['pace']) {
   }
 }
 
+function routeChartOptions(data: WeeklyPerformanceResponse['routes']) {
+  const sorted = [...data].sort((a, b) => b.cw.units - a.cw.units)
+  return {
+    tooltip: { trigger: 'axis' },
+    legend: { top: 0, textStyle: { fontSize: 11 } },
+    grid: { left: 10, right: 10, top: 36, bottom: 4, containLabel: true },
+    xAxis: { type: 'value' },
+    yAxis: {
+      type: 'category',
+      data: sorted.map((r) => r.displayName),
+      inverse: true,
+    },
+    series: [
+      {
+        name: 'CW',
+        type: 'bar',
+        data: sorted.map((r) => r.cw.units),
+        itemStyle: { color: '#0077FF' },
+        barMaxWidth: 20,
+      },
+      {
+        name: 'W-1',
+        type: 'bar',
+        data: sorted.map((r) => r.w1.units),
+        itemStyle: { color: '#5B9FFF' },
+        barMaxWidth: 20,
+      },
+    ],
+  }
+}
+
 /* ── Loading skeleton ── */
 
 function LoadingSkeleton() {
@@ -187,66 +215,143 @@ function LoadingSkeleton() {
 
 export function WeeklyPerformance() {
   const [route, setRoute] = useState('')
-  const filters = route ? { route } : undefined
+  const [direction, setDirection] = useState('')
+  const [period, setPeriod] = useState('cw')
+  const filters = (route || direction)
+    ? { ...(route && { route }), ...(direction && { direction }) }
+    : undefined
   const { data, isLoading, error } = useWeeklyPerformance(filters)
 
   if (isLoading) return <LoadingSkeleton />
   if (error) return <div className="p-6 text-red-600">Error: {error.message}</div>
   if (!data) return null
 
-  const { meta, kpis, weekTrend, dayOfWeek, channels, pace, topMovers, slowMovers } = data
+  const { meta, kpis, weekTrend, dayOfWeek, channels, routes: allRoutes, pace, topMovers: allTopMovers, slowMovers: allSlowMovers } = data
+
+  // Client-side route filter op secties die route-info bevatten
+  const matchesRoute = (routeCode: string) =>
+    !route || routeCode.includes(route)
+
+  const filteredRoutes = allRoutes.filter((r) => matchesRoute(r.route))
+  const filteredTopMovers = allTopMovers.filter((m) => matchesRoute(m.route))
+  const filteredSlowMovers = allSlowMovers.filter((m) => matchesRoute(m.route))
+
+  // Welke week tonen we als "hoofd" op basis van period-picker?
+  const primaryKpi = period === 'w1' ? kpis.weekMinus1
+    : period === '14d' ? {
+        units: kpis.currentWeek.units + kpis.weekMinus1.units,
+        revenue: kpis.currentWeek.revenue + kpis.weekMinus1.revenue,
+        yield: (kpis.currentWeek.yield + kpis.weekMinus1.yield) / 2,
+        capIndex: (kpis.currentWeek.capIndex + kpis.weekMinus1.capIndex) / 2,
+        weekStart: kpis.weekMinus1.weekStart,
+        weekEnd: kpis.currentWeek.weekEnd,
+      }
+    : kpis.currentWeek // 'cw' en 'month' tonen allebei CW
+
+  const compareKpi = period === 'w1' ? kpis.weekMinus2 : kpis.weekMinus1
+  const compareLabel = period === 'w1' ? 'W-2' : 'W-1'
+
+  const periodLabel = period === 'w1' ? 'W-1'
+    : period === '14d' ? 'CW + W-1'
+    : period === 'month' ? 'MTD'
+    : meta.label
+
+  const periodRange = period === 'w1'
+    ? `${kpis.weekMinus1.weekStart} → ${kpis.weekMinus1.weekEnd}`
+    : period === '14d'
+      ? `${kpis.weekMinus1.weekStart} → ${kpis.currentWeek.weekEnd}`
+      : `${meta.period.from} → ${meta.period.to}`
 
   return (
     <div className="p-6 space-y-6">
-      {/* Header + filter */}
-      <header className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-[#0A1628]">Weekly Performance</h1>
-          <p className="text-gray-500 text-sm">
-            {meta.label}: {meta.period.from} → {meta.period.to}
-          </p>
+      {/* Header + filters + period picker */}
+      <header className="space-y-3">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-2xl font-bold text-[#0A1628]">Weekly Performance</h1>
+            <p className="text-gray-500 text-sm">
+              {periodLabel}: {periodRange}
+            </p>
+          </div>
+          <div className="flex gap-3">
+            <select
+              value={route}
+              onChange={(e) => setRoute(e.target.value)}
+              className="rounded border border-gray-300 px-3 py-1.5 text-sm bg-white"
+            >
+              <option value="">Alle routes</option>
+              <option value="PRA">Praag</option>
+              <option value="PNO">Parijs</option>
+              <option value="MIL">Milaan</option>
+            </select>
+            <select
+              value={direction}
+              onChange={(e) => setDirection(e.target.value)}
+              className="rounded border border-gray-300 px-3 py-1.5 text-sm bg-white"
+            >
+              <option value="">Beide richtingen</option>
+              <option value="outbound">Heen (BE→XXX)</option>
+              <option value="inbound">Terug (XXX→BE)</option>
+            </select>
+          </div>
         </div>
-        <select
-          value={route}
-          onChange={(e) => setRoute(e.target.value)}
-          className="rounded border border-gray-300 px-3 py-1.5 text-sm bg-white"
-        >
-          <option value="">Alle routes</option>
-          <option value="BEMI-PRA">Brussel ⇌ Praag</option>
-          <option value="BEMI-PNO">Brussel ⇌ Parijs</option>
-          <option value="BEMI-MIL">Brussel ⇌ Milaan</option>
-        </select>
+        <div className="flex gap-1">
+          {([
+            { key: 'cw', label: 'Deze week' },
+            { key: 'w1', label: 'Vorige week' },
+            { key: '14d', label: 'Laatste 14 dagen' },
+            { key: 'month', label: 'Deze maand' },
+            { key: 'custom', label: 'Custom' },
+          ] as const).map((p) => (
+            <button
+              key={p.key}
+              onClick={() => setPeriod(p.key)}
+              disabled={p.key === 'custom'}
+              className={`px-3 py-1 rounded-full text-sm font-medium border transition-colors ${
+                period === p.key
+                  ? 'bg-[#0077FF] text-white border-[#0077FF]'
+                  : p.key === 'custom'
+                    ? 'bg-white text-gray-400 border-gray-200 cursor-not-allowed'
+                    : 'bg-white text-[#0077FF] border-[#0077FF] hover:bg-blue-50'
+              }`}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
       </header>
 
       {/* KPI cards */}
       <section>
         <div className="grid grid-cols-4 gap-4">
-          <KPICard title="Units" value={kpis.currentWeek.units}
-            compareValue={kpis.weekMinus1.units} compareLabel="W-1" format="number" />
-          <KPICard title="Revenue" value={kpis.currentWeek.revenue}
-            compareValue={kpis.weekMinus1.revenue} compareLabel="W-1" format="currency" />
-          <KPICard title="Yield" value={kpis.currentWeek.yield}
-            compareValue={kpis.weekMinus1.yield} compareLabel="W-1" format="percent" />
-          <KPICard title="Cap-Index" value={kpis.currentWeek.capIndex}
-            compareValue={kpis.weekMinus1.capIndex} compareLabel="W-1" format="percent" />
+          <KPICard title="Units" value={primaryKpi.units}
+            compareValue={compareKpi.units} compareLabel={compareLabel} format="number" />
+          <KPICard title="Revenue" value={primaryKpi.revenue}
+            compareValue={compareKpi.revenue} compareLabel={compareLabel} format="currency" />
+          <KPICard title="Yield" value={primaryKpi.yield}
+            compareValue={compareKpi.yield} compareLabel={compareLabel} format="percent" />
+          <KPICard title="Avg/day" value={Math.round(primaryKpi.units / (period === '14d' ? 14 : 7))}
+            compareValue={Math.round(compareKpi.units / 7)} compareLabel={compareLabel} format="number" />
         </div>
       </section>
 
-      {/* Week trend + DayOfWeek */}
+      {/* Week trend (full width) */}
       <section>
-        <div className="grid grid-cols-3 gap-6">
-          <div className="bg-white p-4 rounded-lg shadow-sm col-span-1">
-            <h3 className="font-semibold mb-2 text-sm text-gray-600">Weekvolume trend</h3>
-            <Chart options={weekTrendOptions(weekTrend)} height={180} />
-          </div>
-          <div className="bg-white p-4 rounded-lg shadow-sm col-span-2">
-            <h3 className="font-semibold mb-2 text-sm text-gray-600">Bookings per Day of Week</h3>
-            <Chart options={dowChartOptions(dayOfWeek)} />
-          </div>
+        <div className="bg-white p-4 rounded-lg shadow-sm">
+          <h3 className="font-semibold mb-2 text-sm text-gray-600">Weekvolume trend</h3>
+          <Chart options={weekTrendOptions(weekTrend)} height={180} />
         </div>
       </section>
 
-      {/* Channels + Pace */}
+      {/* Day of Week (full width) */}
+      <section>
+        <div className="bg-white p-4 rounded-lg shadow-sm">
+          <h3 className="font-semibold mb-2 text-sm text-gray-600">Bookings per Day of Week</h3>
+          <Chart options={dowChartOptions(dayOfWeek)} />
+        </div>
+      </section>
+
+      {/* Channels + Per-bestemming */}
       <section>
         <div className="grid grid-cols-2 gap-6">
           <div className="bg-white p-4 rounded-lg shadow-sm">
@@ -254,8 +359,8 @@ export function WeeklyPerformance() {
             <Chart options={channelChartOptions(channels)} />
           </div>
           <div className="bg-white p-4 rounded-lg shadow-sm">
-            <h3 className="font-semibold mb-2 text-sm text-gray-600">Revenue Pace</h3>
-            <Chart options={paceChartOptions(pace)} />
+            <h3 className="font-semibold mb-2 text-sm text-gray-600">Per bestemming</h3>
+            <Chart options={routeChartOptions(filteredRoutes)} />
           </div>
         </div>
       </section>
@@ -265,12 +370,20 @@ export function WeeklyPerformance() {
         <div className="grid grid-cols-2 gap-6">
           <div className="bg-white p-4 rounded-lg shadow-sm">
             <h3 className="font-semibold mb-2 text-sm text-gray-600">Top Movers</h3>
-            <MoversTable data={topMovers} />
+            <MoversTable data={filteredTopMovers} />
           </div>
           <div className="bg-white p-4 rounded-lg shadow-sm">
             <h3 className="font-semibold mb-2 text-sm text-gray-600">Slow Movers</h3>
-            <MoversTable data={slowMovers} />
+            <MoversTable data={filteredSlowMovers} />
           </div>
+        </div>
+      </section>
+
+      {/* Revenue Pace (full width) */}
+      <section>
+        <div className="bg-white p-4 rounded-lg shadow-sm">
+          <h3 className="font-semibold mb-2 text-sm text-gray-600">Revenue Pace</h3>
+          <Chart options={paceChartOptions(pace)} />
         </div>
       </section>
     </div>
