@@ -8,7 +8,6 @@ import { useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import * as XLSX from 'xlsx'
 import {
   useDiscoverRoutes,
   useRunPipeline,
@@ -35,13 +34,13 @@ import {
 } from '@/config/seasonal'
 import { formatCurrency, formatNumber } from '@/utils/format'
 import { ProgressSteps } from '@/components/seasonal/ProgressSteps'
-import { SectionCard } from '@/components/displacement/SectionCard'
+import { SectionCard } from '@/components/ui/SectionCard'
 import { KpiCard } from '@/components/displacement/KpiCard'
 import {
   EmptyState,
   ErrorState,
   LoadingState,
-} from '@/components/displacement/StateViews'
+} from '@/components/ui/StateViews'
 
 const STEPS = ['Season', 'Routes', 'Profiles', 'Pipeline']
 
@@ -540,6 +539,8 @@ function ProfileBody({
     setImportMsg('')
     try {
       const buf = await file.arrayBuffer()
+      // xlsx lazy geladen: houdt het uit de initiële bundle (~800KB besparing).
+      const XLSX = await import('xlsx')
       const wb = XLSX.read(buf, { type: 'array', cellDates: true })
       const sheet = wb.Sheets[wb.SheetNames[0]]
       if (!sheet) return
